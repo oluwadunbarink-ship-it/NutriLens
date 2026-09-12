@@ -43,19 +43,23 @@ Deno.serve(async (req: Request) => {
     }
 
     const openaiKey = Deno.env.get("OPENAI_API_KEY");
-    if (!openaiKey) {
+    const aiBaseUrl = (Deno.env.get("OPENAI_BASE_URL") || "https://api.openai.com/v1").replace(/\/+$/, "");
+
+    if (!openaiKey && aiBaseUrl === "https://api.openai.com/v1") {
       return new Response(
         JSON.stringify({ error: "OpenAI API key not configured" }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    const response = await fetch(`${aiBaseUrl}/chat/completions`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${openaiKey}`,
-      },
+      headers: openaiKey
+        ? {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${openaiKey}`,
+          }
+        : { "Content-Type": "application/json" },
       body: JSON.stringify({
         model: "gpt-4o",
         messages: [
