@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, ScrollView, Pressable, Alert, Share, Platform } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useTheme } from '@/lib/theme-context';
 import { useAuth } from '@/lib/auth-context';
 import { Card } from '@/components/Card';
@@ -12,12 +12,12 @@ import { radius, spacing, typography } from '@/lib/theme';
 import { exportUserData, deleteAccount, addWeight } from '@/lib/services';
 import { calculateTargets } from '@/lib/nutrition';
 import type { GoalType, ActivityLevel, Gender } from '@/lib/types';
-import { Moon, Sun, Globe, Download, Trash2, Target, Bell, Scale, ChevronRight, User } from 'lucide-react-native';
+import { Moon, Sun, Globe, Download, Trash2, Target, Bell, Scale, ChevronRight } from 'lucide-react-native';
 
 export default function SettingsScreen() {
-  const { colors, mode, toggle, setMode } = useTheme();
-  const { profile, signOut, updateProfile, user } = useAuth();
-  const router = useRouter();
+  const { colors, mode, setMode } = useTheme();
+  const { profile, updateProfile } = useAuth();
+  const { sheet } = useLocalSearchParams<{ sheet?: string }>();
 
   const [showGoals, setShowGoals] = useState(false);
   const [showWeight, setShowWeight] = useState(false);
@@ -41,6 +41,12 @@ export default function SettingsScreen() {
   const [waterReminders, setWaterReminders] = useState(true);
   const [weeklyWeighIn, setWeeklyWeighIn] = useState(true);
   const [dailyReminder, setDailyReminder] = useState(true);
+
+  useEffect(() => {
+    if (sheet === 'weight') setShowWeight(true);
+    else if (sheet === 'goals') setShowGoals(true);
+    else if (sheet === 'notifications') setShowNotifications(true);
+  }, [sheet]);
 
   const handleSaveGoal = async () => {
     if (!profile) return;
@@ -123,7 +129,6 @@ export default function SettingsScreen() {
             setDeleting(true);
             try {
               await deleteAccount();
-              router.replace('/(auth)/login');
             } catch (e: any) {
               Alert.alert('Error', e.message);
             } finally {
@@ -144,7 +149,7 @@ export default function SettingsScreen() {
         <View style={styles.profileHeader}>
           <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
             <Text style={styles.avatarText}>
-              {(profile?.display_name || user?.email || '?').charAt(0).toUpperCase()}
+              {(profile?.display_name || profile?.email || '?').charAt(0).toUpperCase()}
             </Text>
           </View>
           <View style={styles.profileInfo}>
@@ -152,7 +157,7 @@ export default function SettingsScreen() {
               {profile?.display_name || 'User'}
             </Text>
             <Text style={[styles.profileEmail, { color: colors.textSecondary }]}>
-              {user?.email}
+              {profile?.email}
             </Text>
           </View>
         </View>
@@ -270,8 +275,6 @@ export default function SettingsScreen() {
           </Text>
         </Pressable>
       </Card>
-
-      <Button label="Sign Out" onPress={signOut} variant="secondary" size="lg" style={styles.signOutBtn} />
 
       <Text style={[styles.version, { color: colors.textTertiary }]}>NutriLens v1.0.0</Text>
 
@@ -402,7 +405,6 @@ const styles = StyleSheet.create({
   settingRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   settingValue: { ...typography.small },
   divider: { height: 1, marginVertical: spacing.sm },
-  signOutBtn: { marginTop: spacing.xl },
   version: { ...typography.micro, textAlign: 'center', marginTop: spacing.lg },
   sheetLabel: { ...typography.small, fontWeight: '600', marginBottom: spacing.sm },
   targetsBox: { borderRadius: radius.md, padding: spacing.base, gap: spacing.sm },

@@ -1,9 +1,9 @@
-import { useEffect, type ReactNode } from 'react';
-import { Stack } from 'expo-router';
+import { useEffect } from 'react';
+import { StyleSheet, View, Platform } from 'react-native';
+import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useFrameworkReady } from '@/hooks/useFrameworkReady';
 import { ThemeProvider, useTheme } from '@/lib/theme-context';
-import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '@/lib/query-client';
 import {
@@ -14,30 +14,34 @@ import {
   Inter_700Bold,
 } from '@expo-google-fonts/inter';
 import * as SplashScreen from 'expo-splash-screen';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
 
 SplashScreen.preventAutoHideAsync();
 
-function AppContent() {
-  const { loading, session } = useAuth();
-  const { colors, isDark } = useTheme();
+const isWeb = Platform.OS === 'web';
 
-  if (loading) {
-    return (
-      <View style={[styles.loading, { backgroundColor: colors.bg }]}>
-        <ActivityIndicator size="large" color={colors.primary} />
-      </View>
-    );
-  }
+function AppContent() {
+  const { colors, isDark } = useTheme();
+  const pathname = usePathname();
+  const isLanding = pathname === '/';
+
+  const content = (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="index" />
+      <Stack.Screen name="(onboarding)" />
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="+not-found" />
+    </Stack>
+  );
 
   return (
     <>
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(auth)" />
-        <Stack.Screen name="(onboarding)" />
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="+not-found" />
-      </Stack>
+      {isWeb && !isLanding ? (
+        <View style={[styles.webFrame, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+          {content}
+        </View>
+      ) : (
+        content
+      )}
       <StatusBar style={isDark ? 'light' : 'dark'} />
     </>
   );
@@ -64,9 +68,7 @@ function RootLayoutInner() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <AuthProvider>
-          <AppContent />
-        </AuthProvider>
+        <AppContent />
       </ThemeProvider>
     </QueryClientProvider>
   );
@@ -78,9 +80,13 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
-  loading: {
+  webFrame: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    overflow: 'hidden',
   },
 });

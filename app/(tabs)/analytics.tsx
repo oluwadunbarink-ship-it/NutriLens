@@ -9,7 +9,8 @@ import { BarChart } from '@/components/BarChart';
 import { LineChart } from '@/components/LineChart';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { radius, spacing, typography } from '@/lib/theme';
-import { fetchMealsForRange, fetchWeights, fetchWaterForDate } from '@/lib/services';
+import { fetchMealsForRange, fetchWeights, fetchProgressPhotos } from '@/lib/services';
+import { calculateBMI, getBMICategory } from '@/lib/nutrition';
 
 function formatDate(date: Date): string {
   return date.toISOString().split('T')[0];
@@ -39,6 +40,21 @@ export default function AnalyticsScreen() {
     queryFn: () => fetchWeights(days),
   });
 
+  const { data: photos = [] } = useQuery({
+    queryKey: ['progress-photos'],
+    queryFn: fetchProgressPhotos,
+  });
+
+  const { data: weekMeals = [] } = useQuery({
+    queryKey: ['meals-range', 'week'],
+    queryFn: () => {
+      const end = new Date();
+      const start = new Date();
+      start.setDate(start.getDate() - 6);
+      return fetchMealsForRange(formatDate(start), formatDate(end));
+    },
+  });
+
   const dailyData = useMemo(() => {
     const map: Record<string, { calories: number; protein: number; carbs: number; fat: number }> = {};
     for (const meal of meals) {
@@ -52,72 +68,57 @@ export default function AnalyticsScreen() {
     return map;
   }, [meals]);
 
-  const calorieData = useMemo(() => {
-    const data: { label: string; value: number }[] = [];
-    const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-    for (let i = days - 1; i >= 0; i--) {
-      const date = new Date();
-      date.setDate(date.getDate() - i);
-      const dateStr = formatDate(date);
-      data.push({
-        label: dayNames[date.getDay()],
-        value: dailyData[dateStr]?.calories || 0,
-      });
-    }
-    return data;
-  }, [dailyData, days]);
+  const buildSeries = (key: 'calories' | 'protein' | 'carbs' | 'fat') =>
+    (() => {
+      const data: { label: string; value: number }[] = [];
+      const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+      for (let i = days - 1; i >= 0; i--) {
+        const date = new Date();
+        date.setDate(date.getDate() - i);
+        const dateStr = formatDate(date);
+        data.push({
+          label: dayNames[date.getDay()],
+          value: key === 'calories'
+            ? dailyData[dateStr]?.calories || 0
+            : Math.round(dailyData[dateStr]?.[key] || 0),
+        });
+      }
+      return data;
+    })();
 
-  const proteinData = useMemo(() => {
-    const data: { label: string; value: number }[] = [];
-    const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-    for (let i = days - 1; i >= 0; i--) {
-      const date = new Date();
-      date.setDate(date.getDate() - i);
-      const dateStr = formatDate(date);
-      data.push({
-        label: dayNames[date.getDay()],
-        value: Math.round(dailyData[dateStr]?.protein || 0),
-      });
-    }
-    return data;
-  }, [dailyData, days]);
-
-  const carbsData = useMemo(() => {
-    const data: { label: string; value: number }[] = [];
-    const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-    for (let i = days - 1; i >= 0; i--) {
-      const date = new Date();
-      date.setDate(date.getDate() - i);
-      const dateStr = formatDate(date);
-      data.push({
-        label: dayNames[date.getDay()],
-        value: Math.round(dailyData[dateStr]?.carbs || 0),
-      });
-    }
-    return data;
-  }, [dailyData, days]);
-
-  const fatData = useMemo(() => {
-    const data: { label: string; value: number }[] = [];
-    const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-    for (let i = days - 1; i >= 0; i--) {
-      const date = new Date();
-      date.setDate(date.getDate() - i);
-      const dateStr = formatDate(date);
-      data.push({
-        label: dayNames[date.getDay()],
-        value: Math.round(dailyData[dateStr]?.fat || 0),
-      });
-    }
-    return data;
-  }, [dailyData, days]);
+  const calorieData = useMemo(() => buildSeries('calories'), [dailyData, days]);
+  const proteinData = useMemo(() => buildSeries('protein'), [dailyData, days]);
+  const carbsData = useMemo(() => buildSeries('carbs'), [dailyData, days]);
+  const fatData = useMemo(() => buildSeries('fat'), [dailyData, days]);
 
   const weightData = useMemo(() => {
-    return weights.map((w) => ({
+    return weights.slice(-14).map((w) => ({
       label: new Date(w.logged_at).toLocaleDateString('en-US', { weekday: 'short' }).charAt(0),
       value: w.weight_kg,
     }));
   }, [weights]);
+
+  const bodyFatData = useMemo(() => {
+    return weights.filter((w) => w.body_fat_pct != null).slice(-14).map((w) => ({
+      label: new Date(w.logged_at).toLocaleDateString('en-US', { weekday: 'short' }).charAt(0),
+      value: w.body_fat_pct!,
+    }));
+  }, [weights]);
+
+  const weeklyCalorieData = useMemo(() => {
+    const daysArr: { label: string; value: number }[] = [];
+    const dayNames = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    for (let i = 6; i >= 0; i--) {
+      const date = new Date();
+      date.setDate(date.getDate() - i);
+      const dateStr = formatDate(date);
+      const dayCalories = weekMeals
+        .filter((m) => m.logged_at.startsWith(dateStr))
+        .reduce((s, m) => s + m.total_calories, 0);
+      daysArr.push({ label: dayNames[date.getDay()], value: dayCalories });
+    }
+    return daysArr;
+  }, [weekMeals]);
 
   const avgCalories = calorieData.length > 0
     ? Math.round(calorieData.reduce((s, d) => s + d.value, 0) / calorieData.length)
@@ -132,14 +133,27 @@ export default function AnalyticsScreen() {
     ? Math.round(fatData.reduce((s, d) => s + d.value, 0) / fatData.length)
     : 0;
 
-  // Weekly trend (compare last 7 days vs previous 7 days)
   const last7 = calorieData.slice(-7).reduce((s, d) => s + d.value, 0);
   const prev7 = calorieData.slice(-14, -7).reduce((s, d) => s + d.value, 0);
   const weeklyTrend = prev7 > 0 ? Math.round(((last7 - prev7) / prev7) * 100) : 0;
 
+  const bmi = profile?.height_cm && profile?.current_weight_kg
+    ? calculateBMI(Number(profile.current_weight_kg), Number(profile.height_cm))
+    : 0;
+
+  const latestWeight = weights[weights.length - 1];
+  const startWeight = weights[0];
+  const weightChange = latestWeight && startWeight
+    ? Math.round((latestWeight.weight_kg - startWeight.weight_kg) * 10) / 10
+    : 0;
+
+  const goalProgress = profile?.current_weight_kg && latestWeight
+    ? Math.round(((startWeight?.weight_kg || profile.current_weight_kg) - latestWeight.weight_kg) / (startWeight?.weight_kg || profile.current_weight_kg) * 100)
+    : 0;
+
   return (
     <ScrollView style={[styles.container, { backgroundColor: colors.bg }]} contentContainerStyle={styles.content}>
-      <Text style={[styles.title, { color: colors.text }]}>Analytics</Text>
+      <Text style={[styles.title, { color: colors.text }]}>Progress</Text>
       <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
         Deep dive into your nutrition trends
       </Text>
@@ -160,9 +174,15 @@ export default function AnalyticsScreen() {
         <StatCard label="Weekly Trend" value={`${weeklyTrend > 0 ? '+' : ''}${weeklyTrend}%`} sublabel="vs last week" color={weeklyTrend <= 0 ? colors.success : colors.warning} />
       </View>
 
+      {/* Weekly Calories */}
+      <Card style={styles.card}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>Weekly Calories</Text>
+        <BarChart data={weeklyCalorieData} color={colors.primary} height={160} />
+      </Card>
+
       {/* Calories Chart */}
       <Card style={styles.card}>
-        <Text style={[styles.cardTitle, { color: colors.text }]}>Calories</Text>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>Calories / Day</Text>
         <BarChart data={calorieData} color={colors.primary} height={160} />
       </Card>
 
@@ -184,15 +204,65 @@ export default function AnalyticsScreen() {
         <BarChart data={fatData} color={colors.fat} height={160} />
       </Card>
 
-      {/* Weight Chart */}
+      {/* Weight */}
       <Card style={styles.card}>
-        <Text style={[styles.cardTitle, { color: colors.text }]}>Weight (kg)</Text>
+        <View style={styles.cardHeader}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>Weight</Text>
+          <Text style={[styles.cardValue, { color: colors.primary }]}>
+            {latestWeight ? `${latestWeight.weight_kg} kg` : '--'}
+          </Text>
+        </View>
         {weightData.length > 1 ? (
           <LineChart data={weightData} unit="kg" color={colors.accent} height={180} />
         ) : (
-          <Text style={[styles.emptyText, { color: colors.textTertiary }]}>Need at least 2 entries</Text>
+          <Text style={[styles.emptyText, { color: colors.textTertiary }]}>Log your weight to see the trend</Text>
         )}
       </Card>
+
+      {/* Body Fat */}
+      {bodyFatData.length > 0 && (
+        <Card style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>Body Fat %</Text>
+            <Text style={[styles.cardValue, { color: colors.fat }]}>
+              {latestWeight?.body_fat_pct ? `${latestWeight.body_fat_pct}%` : '--'}
+            </Text>
+          </View>
+          <LineChart data={bodyFatData} unit="%" color={colors.fat} height={180} />
+        </Card>
+      )}
+
+      {/* Key Stats */}
+      <View style={styles.statsRow}>
+        <StatCard
+          label="BMI"
+          value={bmi ? bmi.toFixed(1) : '--'}
+          sublabel={bmi ? getBMICategory(bmi) : 'Set up profile'}
+          color={colors.accent}
+        />
+        <StatCard
+          label="Weight Change"
+          value={weightChange !== 0 ? `${weightChange > 0 ? '+' : ''}${weightChange} kg` : '--'}
+          sublabel={weightChange < 0 ? 'Great progress!' : weightChange > 0 ? 'Keep going' : 'No change'}
+          color={weightChange <= 0 ? colors.success : colors.warning}
+        />
+      </View>
+
+      {/* Goal Progress */}
+      <View style={styles.statsRow}>
+        <StatCard
+          label="Visceral Fat"
+          value={latestWeight?.visceral_fat_level ? `Level ${latestWeight.visceral_fat_level}` : '--'}
+          sublabel="Lower is better"
+          color={colors.warning}
+        />
+        <StatCard
+          label="Goal Progress"
+          value={goalProgress !== 0 ? `${goalProgress > 0 ? '+' : ''}${goalProgress}%` : '0%'}
+          sublabel={profile?.goal_type === 'lose_fat' ? 'Fat loss' : profile?.goal_type === 'build_muscle' ? 'Muscle gain' : 'Maintaining'}
+          color={colors.primary}
+        />
+      </View>
 
       {/* Average Intake Summary */}
       <Card style={styles.card}>
@@ -215,6 +285,32 @@ export default function AnalyticsScreen() {
           </View>
         </View>
       </Card>
+
+      {/* Progress Photos */}
+      <Card style={styles.card}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>Progress Photos</Text>
+        {photos.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photoScroll}>
+            {photos.map((photo) => (
+              <View key={photo.id} style={[styles.photoCard, { backgroundColor: colors.bgGlassLight }]}>
+                <View style={[styles.photoPlaceholder, { backgroundColor: colors.bgGlass }]}>
+                  <Text style={{ fontSize: 32 }}>📷</Text>
+                </View>
+                <Text style={[styles.photoDate, { color: colors.textSecondary }]}>
+                  {new Date(photo.taken_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                </Text>
+                {photo.weight_at_time_kg && (
+                  <Text style={[styles.photoWeight, { color: colors.textTertiary }]}>
+                    {photo.weight_at_time_kg} kg
+                  </Text>
+                )}
+              </View>
+            ))}
+          </ScrollView>
+        ) : (
+          <Text style={[styles.emptyText, { color: colors.textTertiary }]}>No progress photos yet</Text>
+        )}
+      </Card>
     </ScrollView>
   );
 }
@@ -226,11 +322,18 @@ const styles = StyleSheet.create({
   subtitle: { ...typography.body, marginTop: spacing.xs, marginBottom: spacing.md },
   statsRow: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.md, marginBottom: spacing.md },
   card: { marginBottom: spacing.md },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md },
   cardTitle: { ...typography.subheading, fontWeight: '700', marginBottom: spacing.md },
+  cardValue: { ...typography.numberSmall, fontSize: 20, marginBottom: spacing.md },
   emptyText: { ...typography.body, textAlign: 'center', paddingVertical: spacing.xl },
   avgRow: { flexDirection: 'row', justifyContent: 'space-around', paddingVertical: spacing.sm },
   avgItem: { alignItems: 'center', gap: 4 },
   avgDot: { width: 10, height: 10, borderRadius: 5, marginBottom: 4 },
   avgLabel: { ...typography.small },
   avgValue: { ...typography.bodyMedium, fontWeight: '700' },
+  photoScroll: { gap: spacing.md, paddingVertical: spacing.sm },
+  photoCard: { width: 120, borderRadius: radius.md, padding: spacing.sm, alignItems: 'center' },
+  photoPlaceholder: { width: 100, height: 120, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.sm },
+  photoDate: { ...typography.small },
+  photoWeight: { ...typography.micro, marginTop: 2 },
 });

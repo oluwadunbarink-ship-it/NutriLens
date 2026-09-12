@@ -121,7 +121,7 @@ export default function CameraScreen() {
       queryClient.invalidateQueries({ queryKey: ['meals', todayISO()] });
       queryClient.invalidateQueries({ queryKey: ['water', todayISO()] });
       reset();
-      router.push('/(tabs)');
+      router.push('/(tabs)/home');
     } catch (e: any) {
       setError(e.message || 'Failed to save meal');
       setPhase('review');

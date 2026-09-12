@@ -1,18 +1,13 @@
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
-import type { Session, User } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { supabase, isSupabaseConfigured } from './supabase';
+import {
+  getDemoProfile, saveDemoProfile, createDemoProfile, DEMO_USER_ID,
+} from './demo-store';
 import type { Profile } from './types';
 
 interface AuthContextValue {
-  session: Session | null;
-  user: User | null;
   profile: Profile | null;
   loading: boolean;
-  signInWithEmail: (email: string, password: string) => Promise<void>;
-  signUpWithEmail: (email: string, password: string) => Promise<void>;
-  signInWithGoogle: () => Promise<void>;
-  signInWithApple: () => Promise<void>;
-  signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   updateProfile: (updates: Partial<Profile>) => Promise<void>;
 }
@@ -20,107 +15,83 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadProfile = useCallback(async (uid: string) => {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', uid)
-      .maybeSingle();
-    if (error) {
-      console.warn('Profile load error:', error.message);
+  const loadProfile = useCallback(async () => {
+    const demoProfile = getDemoProfile();
+
+    if (!isSupabaseConfigured) {
+      setProfile(demoProfile);
       return;
     }
-    if (data) setProfile(data as Profile);
+
+    try {
+      const { data, error } = await supabase.from('profiles').select('*').maybeSingle();
+      if (error) {
+        console.warn('Supabase profile load failed, using demo mode:', error.message);
+        setProfile(demoProfile);
+        return;
+      }
+      if (data) {
+        const fetched = data as Profile;
+        setProfile(fetched);
+        saveDemoProfile(fetched);
+      } else {
+        setProfile(demoProfile);
+      }
+    } catch (e: any) {
+      console.warn('Supabase profile load threw, using demo mode:', e?.message);
+      setProfile(demoProfile);
+    }
   }, []);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      if (data.session?.user) {
-        loadProfile(data.session.user.id).finally(() => setLoading(false));
-      } else {
-        setLoading(false);
-      }
-    });
-
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession);
-      if (newSession?.user) {
-        (async () => {
-          await loadProfile(newSession.user.id);
-        })();
-      } else {
-        setProfile(null);
-      }
-    });
-
-    return () => sub.subscription.unsubscribe();
+    loadProfile().finally(() => setLoading(false));
   }, [loadProfile]);
 
-  const signInWithEmail = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) throw new Error(error.message);
-  };
-
-  const signUpWithEmail = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signUp({ email, password });
-    if (error) throw new Error(error.message);
-  };
-
-  const signInWithGoogle = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: 'myapp://' },
-    });
-    if (error) throw new Error(error.message);
-  };
-
-  const signInWithApple = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'apple',
-      options: { redirectTo: 'myapp://' },
-    });
-    if (error) throw new Error(error.message);
-  };
-
-  const signOut = async () => {
-    await supabase.auth.signOut();
-    setProfile(null);
-    setSession(null);
-  };
-
   const refreshProfile = async () => {
-    if (session?.user) await loadProfile(session.user.id);
+    const demoProfile = getDemoProfile();
+    if (!isSupabaseConfigured) {
+      setProfile(demoProfile);
+      return;
+    }
+    try {
+      const { data } = await supabase.from('profiles').select('*').maybeSingle();
+      setProfile((data as Profile) || demoProfile || profile);
+    } catch {
+      setProfile(demoProfile || profile);
+    }
   };
 
   const updateProfile = async (updates: Partial<Profile>) => {
-    if (!session?.user) return;
-    const { data, error } = await supabase
-      .from('profiles')
-      .update(updates)
-      .eq('id', session.user.id)
-      .select()
-      .single();
-    if (error) throw new Error(error.message);
-    if (data) setProfile(data as Profile);
+    const current = profile || getDemoProfile() || createDemoProfile();
+    const next: Profile = createDemoProfile({ ...current, ...updates });
+    const id = current.id || DEMO_USER_ID;
+    if (next.id !== id) next.id = id;
+    next.updated_at = new Date().toISOString();
+
+    setProfile(next);
+    saveDemoProfile(next);
+
+    if (isSupabaseConfigured && current.id) {
+      try {
+        const { error } = await supabase
+          .from('profiles')
+          .update(updates)
+          .eq('id', current.id);
+        if (error) console.warn('Supabase profile sync failed (keeping local):', error.message);
+      } catch (e: any) {
+        console.warn('Supabase profile sync threw (keeping local):', e?.message);
+      }
+    }
   };
 
   return (
     <AuthContext.Provider
       value={{
-        session,
-        user: session?.user ?? null,
         profile,
         loading,
-        signInWithEmail,
-        signUpWithEmail,
-        signInWithGoogle,
-        signInWithApple,
-        signOut,
         refreshProfile,
         updateProfile,
       }}
