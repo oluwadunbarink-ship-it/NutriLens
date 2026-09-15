@@ -41,7 +41,7 @@ const initialState: DemoState = {
   recent: [],
 };
 
-let memory = initialState;
+let memory: DemoState = { ...initialState };
 
 function todayISO(): string {
   return new Date().toISOString().split('T')[0];
@@ -51,15 +51,21 @@ function loadState(): DemoState {
   if (isWeb && typeof localStorage !== 'undefined') {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return { ...initialState, ...JSON.parse(raw) };
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<DemoState>;
+        // Shallow merge but keep memory as fallback for missing keys (forward compat)
+        return { ...initialState, ...parsed, ...{ profile: parsed.profile ?? memory.profile } } as DemoState;
+      }
     } catch {
-      // ignore corrupt storage
+      // corrupt storage — fall back to memory
     }
   }
   return memory;
 }
 
 function saveState(state: DemoState): void {
+  // Always keep memory in sync so native + web SSR stay consistent
+  memory = state;
   if (isWeb && typeof localStorage !== 'undefined') {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -67,7 +73,6 @@ function saveState(state: DemoState): void {
       // storage full / private mode — keep in-memory only
     }
   }
-  memory = state;
 }
 
 function makeId(prefix: string): string {
@@ -119,10 +124,7 @@ export function touchStreak(): void {
   if (!profile) return;
 
   const today = todayISO();
-  if (profile.last_log_date === today) {
-    saveState(state);
-    return;
-  }
+  if (profile.last_log_date === today) return;
 
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
@@ -136,13 +138,11 @@ export function touchStreak(): void {
 // ============ MEALS ============
 
 export function fetchDemoMealsForDate(date: string): Meal[] {
-  const state = loadState();
-  return state.meals.filter((m) => m.logged_at.startsWith(date));
+  return loadState().meals.filter((m) => m.logged_at.startsWith(date));
 }
 
 export function fetchDemoMealsForRange(startDate: string, endDate: string): Meal[] {
-  const state = loadState();
-  return state.meals.filter((m) => {
+  return loadState().meals.filter((m) => {
     const day = m.logged_at.split('T')[0];
     return day >= startDate && day <= endDate;
   });
@@ -177,18 +177,18 @@ export function addDemoMeal(
   };
 
   state.meals.push(meal);
-  const recentFoods = foods
-    .slice(0, 6)
-    .map((f) => ({
-      name: f.name,
-      serving_size: f.portion_size,
-      serving_unit: f.portion_unit,
-      calories: f.calories,
-      protein: f.protein,
-      carbs: f.carbs,
-      fat: f.fat,
-      emoji: ciEmoji(f.name),
-    }));
+
+  // Keep a lightweight "recently eaten" list for quick re-log
+  const recentFoods = foods.slice(0, 6).map((f) => ({
+    name: f.name,
+    serving_size: f.portion_size,
+    serving_unit: f.portion_unit,
+    calories: f.calories,
+    protein: f.protein,
+    carbs: f.carbs,
+    fat: f.fat,
+    emoji: inferEmoji(f.name),
+  }));
   state.recent = [...recentFoods.reverse(), ...state.recent].slice(0, 12);
   saveState(state);
   touchStreak();
@@ -201,29 +201,59 @@ export function deleteDemoMeal(id: string): void {
   saveState(state);
 }
 
-const CATEGORY_EMOJI: { category: string; emoji: string }[] = [
-  { category: 'fruit', emoji: '🍎' },
-  { category: 'vegetables', emoji: '🥦' },
-  { category: 'protein', emoji: '🍗' },
-  { category: 'dairy', emoji: '🥛' },
-  { category: 'grains', emoji: '🍞' },
-  { category: 'snacks', emoji: '🍿' },
-  { category: 'beverages', emoji: '🥤' },
-  { category: 'fast food', emoji: '🍔' },
-  { category: 'desserts', emoji: '🍰' },
-];
+// Lightweight emoji inference — falls back to generic plate
+const EMOJI_MAP: Record<string, string> = {
+  chicken: '🍗',
+  salmon: '🐟',
+  tuna: '🐟',
+  shrimp: '🦐',
+  beef: '🥩',
+  steak: '🥩',
+  pork: '🥓',
+  egg: '🥚',
+  milk: '🥛',
+  cheese: '🧀',
+  yogurt: '🥄',
+  rice: '🍚',
+  bread: '🍞',
+  pasta: '🍝',
+  oatmeal: '🥣',
+  quinoa: '🌾',
+  apple: '🍎',
+  banana: '🍌',
+  orange: '🍊',
+  avocado: '🥑',
+  broccoli: '🥦',
+  spinach: '🥬',
+  carrot: '🥕',
+  tomato: '🍅',
+  potato: '🍟',
+  almond: '🌰',
+  peanut: '🥜',
+  chocolate: '🍫',
+  coffee: '☕',
+  tea: '🍵',
+  water: '💧',
+  burger: '🍔',
+  pizza: '🍕',
+  sushi: '🍣',
+};
 
-export function ciEmoji(name: string): string | undefined {
-  const match = CATEGORY_EMOJI.find((c) => name.toLowerCase().includes(c.category));
-  if (match) return match.emoji;
-  return undefined;
+export function inferEmoji(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  for (const [keyword, emoji] of Object.entries(EMOJI_MAP)) {
+    if (lower.includes(keyword)) return emoji;
+  }
+  return '🍽️';
 }
+
+// Back-compat alias — some older callers import `ciEmoji`
+export const ciEmoji = inferEmoji;
 
 // ============ WATER ============
 
 export function fetchDemoWaterForDate(date: string): WaterIntake[] {
-  const state = loadState();
-  return state.water.filter((w) => w.logged_at.startsWith(date));
+  return loadState().water.filter((w) => w.logged_at.startsWith(date));
 }
 
 export function getDemoAllWater(): WaterIntake[] {
@@ -253,11 +283,10 @@ export function removeDemoWater(id: string): void {
 // ============ WEIGHTS ============
 
 export function fetchDemoWeights(days = 90): WeightEntry[] {
-  const state = loadState();
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - days);
-  return state.weights
-    .filter((w) => new Date(w.logged_at) >= cutoff)
+  return loadState()
+    .weights.filter((w) => new Date(w.logged_at) >= cutoff)
     .sort((a, b) => a.logged_at.localeCompare(b.logged_at));
 }
 
@@ -279,7 +308,10 @@ export function addDemoWeight(
     created_at: new Date().toISOString(),
   };
   state.weights.push(entry);
-  if (state.profile) saveDemoProfile({ ...state.profile, current_weight_kg: weightKg });
+  // Keep profile weight in sync
+  if (state.profile) {
+    state.profile = { ...state.profile, current_weight_kg: weightKg, updated_at: new Date().toISOString() };
+  }
   saveState(state);
   return entry;
 }
@@ -293,8 +325,7 @@ export function deleteDemoWeight(id: string): void {
 // ============ PROGRESS PHOTOS ============
 
 export function fetchDemoPhotos(): ProgressPhoto[] {
-  const state = loadState();
-  return [...state.photos].sort((a, b) => b.taken_at.localeCompare(a.taken_at));
+  return [...loadState().photos].sort((a, b) => b.taken_at.localeCompare(a.taken_at));
 }
 
 export function addDemoPhoto(imageUrl: string, weightAtTime?: number): ProgressPhoto {
@@ -321,13 +352,11 @@ export function deleteDemoPhoto(id: string): void {
 // ============ GOALS ============
 
 export function fetchDemoActiveGoal(): Goal | null {
-  const state = loadState();
-  return state.goals.find((g) => g.active) || null;
+  return loadState().goals.find((g) => g.active) || null;
 }
 
 export function fetchDemoAllGoals(): Goal[] {
-  const state = loadState();
-  return [...state.goals].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return [...loadState().goals].sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
 export function createDemoGoal(goal: Omit<Goal, 'id' | 'user_id' | 'created_at' | 'active'>): Goal {
@@ -357,9 +386,7 @@ export function isDemoFavorite(name: string): boolean {
 
 export function toggleDemoFavorite(food: SavedFood): boolean {
   const state = loadState();
-  const idx = state.favorites.findIndex(
-    (f) => f.name.toLowerCase() === food.name.toLowerCase()
-  );
+  const idx = state.favorites.findIndex((f) => f.name.toLowerCase() === food.name.toLowerCase());
   if (idx >= 0) {
     state.favorites.splice(idx, 1);
   } else {
@@ -375,9 +402,7 @@ export function getDemoRecent(): SavedFood[] {
 
 export function recordDemoRecent(food: SavedFood): void {
   const state = loadState();
-  const idx = state.recent.findIndex(
-    (f) => f.name.toLowerCase() === food.name.toLowerCase()
-  );
+  const idx = state.recent.findIndex((f) => f.name.toLowerCase() === food.name.toLowerCase());
   if (idx >= 0) state.recent.splice(idx, 1);
   state.recent = [food, ...state.recent].slice(0, 12);
   saveState(state);
@@ -401,7 +426,14 @@ export function getDemoStats() {
 }
 
 export function resetDemo(): void {
-  saveState(initialState);
+  memory = { ...initialState };
+  if (isWeb && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export function getGoalTypeLabel(type: GoalType): string {

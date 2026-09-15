@@ -5,6 +5,11 @@ import type {
   WaterIntake, MealType, MealSource, AIAnalysisResult, Profile,
 } from './types';
 
+// Typed as `any` because the Supabase client is untyped until `supabase gen types` is run.
+// This keeps `tsc` happy while preserving runtime behavior in both demo and real mode.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const db: any = supabase;
+
 function todayISO(): string {
   return new Date().toISOString().split('T')[0];
 }
@@ -12,8 +17,8 @@ function todayISO(): string {
 async function getUserId(): Promise<string> {
   if (!isSupabaseConfigured) return demo.DEMO_USER_ID;
   try {
-    const { data } = await supabase.from('profiles').select('id').maybeSingle();
-    return data?.id || demo.DEMO_USER_ID;
+    const { data } = await db.from('profiles').select('id').maybeSingle();
+    return (data as { id: string } | null)?.id || demo.DEMO_USER_ID;
   } catch {
     return demo.DEMO_USER_ID;
   }
@@ -26,8 +31,9 @@ async function withDemoFallback<T>(
   if (!isSupabaseConfigured) return demoFn();
   try {
     return await supabaseFn();
-  } catch (e: any) {
-    console.warn('[NutriLens] Supabase call failed, using local demo data:', e?.message ?? e);
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.warn('[NutriLens] Supabase call failed, using local demo data:', msg);
     return demoFn();
   }
 }
@@ -39,7 +45,7 @@ export async function fetchMealsForDate(date: string): Promise<Meal[]> {
     async () => {
       const start = `${date}T00:00:00`;
       const end = `${date}T23:59:59`;
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('meals')
         .select('*, foods(*)')
         .gte('logged_at', start)
@@ -55,7 +61,7 @@ export async function fetchMealsForDate(date: string): Promise<Meal[]> {
 export async function fetchMealsForRange(startDate: string, endDate: string): Promise<Meal[]> {
   return withDemoFallback(
     async () => {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('meals')
         .select('*, foods(*)')
         .gte('logged_at', `${startDate}T00:00:00`)
@@ -82,7 +88,7 @@ export async function createMeal(
       const totalCarbs = foods.reduce((s, f) => s + f.carbs, 0);
       const totalFat = foods.reduce((s, f) => s + f.fat, 0);
 
-      const { data: meal, error } = await supabase
+      const { data: meal, error } = await db
         .from('meals')
         .insert({
           meal_type: mealType,
@@ -110,7 +116,7 @@ export async function createMeal(
           confidence: f.confidence,
           meal_id: (meal as Meal).id,
         }));
-        const { error: foodError } = await supabase.from('foods').insert(foodInserts);
+        const { error: foodError } = await db.from('foods').insert(foodInserts);
         if (foodError) throw foodError;
       }
 
@@ -124,7 +130,7 @@ export async function createMeal(
 export async function deleteMeal(id: string): Promise<void> {
   return withDemoFallback(
     async () => {
-      const { error } = await supabase.from('meals').delete().eq('id', id);
+      const { error } = await db.from('meals').delete().eq('id', id);
       if (error) throw error;
     },
     () => demo.deleteDemoMeal(id)
@@ -138,7 +144,7 @@ export async function fetchWaterForDate(date: string): Promise<WaterIntake[]> {
     async () => {
       const start = `${date}T00:00:00`;
       const end = `${date}T23:59:59`;
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('water_intake')
         .select('*')
         .gte('logged_at', start)
@@ -154,7 +160,7 @@ export async function fetchWaterForDate(date: string): Promise<WaterIntake[]> {
 export async function addWater(amountMl: number): Promise<WaterIntake> {
   return withDemoFallback(
     async () => {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('water_intake')
         .insert({ amount_ml: amountMl })
         .select()
@@ -169,7 +175,7 @@ export async function addWater(amountMl: number): Promise<WaterIntake> {
 export async function removeWater(id: string): Promise<void> {
   return withDemoFallback(
     async () => {
-      const { error } = await supabase.from('water_intake').delete().eq('id', id);
+      const { error } = await db.from('water_intake').delete().eq('id', id);
       if (error) throw error;
     },
     () => demo.removeDemoWater(id)
@@ -184,7 +190,7 @@ export async function fetchWeights(days = 90): Promise<WeightEntry[]> {
       const end = new Date();
       const start = new Date();
       start.setDate(start.getDate() - days);
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('weights')
         .select('*')
         .gte('logged_at', start.toISOString())
@@ -205,7 +211,7 @@ export async function addWeight(
 ): Promise<WeightEntry> {
   return withDemoFallback(
     async () => {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('weights')
         .insert({
           weight_kg: weightKg,
@@ -218,7 +224,7 @@ export async function addWeight(
       if (error) throw error;
 
       const uid = await getUserId();
-      await supabase.from('profiles').update({ current_weight_kg: weightKg }).eq('id', uid);
+      await db.from('profiles').update({ current_weight_kg: weightKg }).eq('id', uid);
       return data as WeightEntry;
     },
     () => demo.addDemoWeight(weightKg, bodyFatPct, muscleMassKg, visceralFatLevel)
@@ -228,7 +234,7 @@ export async function addWeight(
 export async function deleteWeight(id: string): Promise<void> {
   return withDemoFallback(
     async () => {
-      const { error } = await supabase.from('weights').delete().eq('id', id);
+      const { error } = await db.from('weights').delete().eq('id', id);
       if (error) throw error;
     },
     () => demo.deleteDemoWeight(id)
@@ -240,7 +246,7 @@ export async function deleteWeight(id: string): Promise<void> {
 export async function fetchProgressPhotos(): Promise<ProgressPhoto[]> {
   return withDemoFallback(
     async () => {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('progress_photos')
         .select('*')
         .order('taken_at', { ascending: false });
@@ -254,7 +260,7 @@ export async function fetchProgressPhotos(): Promise<ProgressPhoto[]> {
 export async function addProgressPhoto(imageUrl: string, weightAtTime?: number): Promise<ProgressPhoto> {
   return withDemoFallback(
     async () => {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('progress_photos')
         .insert({ image_url: imageUrl, weight_at_time_kg: weightAtTime ?? null })
         .select()
@@ -269,7 +275,7 @@ export async function addProgressPhoto(imageUrl: string, weightAtTime?: number):
 export async function deleteProgressPhoto(id: string): Promise<void> {
   return withDemoFallback(
     async () => {
-      const { error } = await supabase.from('progress_photos').delete().eq('id', id);
+      const { error } = await db.from('progress_photos').delete().eq('id', id);
       if (error) throw error;
     },
     () => demo.deleteDemoPhoto(id)
@@ -281,7 +287,7 @@ export async function deleteProgressPhoto(id: string): Promise<void> {
 export async function fetchActiveGoal(): Promise<Goal | null> {
   return withDemoFallback(
     async () => {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('goals')
         .select('*')
         .eq('active', true)
@@ -297,10 +303,7 @@ export async function fetchActiveGoal(): Promise<Goal | null> {
 export async function fetchAllGoals(): Promise<Goal[]> {
   return withDemoFallback(
     async () => {
-      const { data, error } = await supabase
-        .from('goals')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const { data, error } = await db.from('goals').select('*').order('created_at', { ascending: false });
       if (error) throw error;
       return (data || []) as Goal[];
     },
@@ -313,9 +316,9 @@ export async function createGoal(
 ): Promise<Goal> {
   return withDemoFallback(
     async () => {
-      await supabase.from('goals').update({ active: false }).eq('active', true);
+      await db.from('goals').update({ active: false }).eq('active', true);
 
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('goals')
         .insert({ ...goal, active: true })
         .select()
@@ -323,7 +326,7 @@ export async function createGoal(
       if (error) throw error;
 
       const uid = await getUserId();
-      await supabase
+      await db
         .from('profiles')
         .update({
           goal_type: goal.goal_type,
@@ -346,7 +349,7 @@ export async function createGoal(
 export async function fetchProfile(): Promise<Profile | null> {
   return withDemoFallback(
     async () => {
-      const { data, error } = await supabase.from('profiles').select('*').maybeSingle();
+      const { data, error } = await db.from('profiles').select('*').maybeSingle();
       if (error) throw error;
       return data as Profile | null;
     },
@@ -358,7 +361,7 @@ export async function updateProfile(updates: Partial<Profile>): Promise<void> {
   const uid = await getUserId();
   return withDemoFallback(
     async () => {
-      const { error } = await supabase.from('profiles').update(updates).eq('id', uid);
+      const { error } = await db.from('profiles').update(updates).eq('id', uid);
       if (error) throw error;
     },
     () => {
@@ -377,22 +380,22 @@ async function updateStreak(): Promise<void> {
   }
   try {
     const today = todayISO();
-    const { data: profile } = await supabase.from('profiles').select('*').maybeSingle();
+    const { data: profile } = await db.from('profiles').select('*').maybeSingle();
     if (!profile) return;
 
-    const lastLog = profile.last_log_date;
+    const lastLog = (profile as Profile).last_log_date;
     if (lastLog === today) return;
 
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     const yesterdayStr = yesterday.toISOString().split('T')[0];
 
-    const newStreak = lastLog === yesterdayStr ? (profile.streak_count || 0) + 1 : 1;
+    const newStreak = lastLog === yesterdayStr ? ((profile as Profile).streak_count || 0) + 1 : 1;
 
-    await supabase
+    await db
       .from('profiles')
       .update({ streak_count: newStreak, last_log_date: today })
-      .eq('id', profile.id);
+      .eq('id', (profile as Profile).id);
   } catch {
     demo.touchStreak();
   }
@@ -435,14 +438,15 @@ export async function uploadImage(uri: string, bucket: string, folder: string): 
     throw new Error('Image uploads require Supabase storage.');
   }
   const fileName = `${folder}/${Date.now()}-${Math.random().toString(36).substring(7)}.jpg`;
-  const { data, error } = await supabase.storage.from(bucket).upload(fileName, {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (db as any).storage.from(bucket).upload(fileName, {
     uri,
     type: 'image/jpeg',
-  } as any);
+  } as unknown as File);
 
   if (error) throw error;
 
-  const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(data.path);
+  const { data: urlData } = db.storage.from(bucket).getPublicUrl(data.path);
   return urlData.publicUrl;
 }
 
@@ -458,19 +462,23 @@ export async function exportUserData(): Promise<string> {
     fetchProgressPhotos(),
     fetchAllGoals(),
     isSupabaseConfigured
-      ? supabase.from('water_intake').select('*').order('logged_at', { ascending: true })
+      ? db.from('water_intake').select('*').order('logged_at', { ascending: true })
       : Promise.resolve({ data: demo.getDemoAllWater(), error: null }),
   ]);
 
-  return JSON.stringify({
-    exportedAt: new Date().toISOString(),
-    userId,
-    meals,
-    weights,
-    photos,
-    goals,
-    waterIntake: water.data,
-  }, null, 2);
+  return JSON.stringify(
+    {
+      exportedAt: new Date().toISOString(),
+      userId,
+      meals,
+      weights,
+      photos,
+      goals,
+      waterIntake: (water as { data: unknown }).data,
+    },
+    null,
+    2
+  );
 }
 
 // ============ DELETE ACCOUNT ============
@@ -484,12 +492,12 @@ export async function deleteAccount(): Promise<void> {
   }
 
   await Promise.all([
-    supabase.from('meals').delete().eq('user_id', userId),
-    supabase.from('weights').delete().eq('user_id', userId),
-    supabase.from('progress_photos').delete().eq('user_id', userId),
-    supabase.from('goals').delete().eq('user_id', userId),
-    supabase.from('water_intake').delete().eq('user_id', userId),
-    supabase.from('profiles').delete().eq('id', userId),
+    db.from('meals').delete().eq('user_id', userId),
+    db.from('weights').delete().eq('user_id', userId),
+    db.from('progress_photos').delete().eq('user_id', userId),
+    db.from('goals').delete().eq('user_id', userId),
+    db.from('water_intake').delete().eq('user_id', userId),
+    db.from('profiles').delete().eq('id', userId),
   ]);
 }
 

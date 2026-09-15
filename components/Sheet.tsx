@@ -1,4 +1,4 @@
-import { StyleSheet, View, Text, Modal, Pressable, type ViewStyle } from 'react-native';
+import { StyleSheet, View, Text, Modal, Pressable, ScrollView, type ViewStyle } from 'react-native';
 import { useTheme } from '@/lib/theme-context';
 import { radius, spacing, typography } from '@/lib/theme';
 import type { ReactNode } from 'react';
@@ -12,22 +12,32 @@ interface SheetProps {
   style?: ViewStyle;
 }
 
+/**
+ * Bottom-sheet style modal. Uses `presentationStyle="pageSheet"` on iOS
+ * for native feel and falls back to a full-screen slide on Android/web.
+ */
 export function Sheet({ visible, onClose, title, children, style }: SheetProps) {
   const { colors } = useTheme();
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} transparent={false}>
       <View style={[styles.overlay, { backgroundColor: colors.bg }]}>
         <View style={[styles.header, { borderBottomColor: colors.border }]}>
-          <View style={styles.handle} />
-          {title && (
-            <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-          )}
-          <Pressable onPress={onClose} style={styles.closeBtn}>
+          <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
+          {title ? <Text style={[styles.title, { color: colors.text }]}>{title}</Text> : null}
+          <Pressable
+            onPress={onClose}
+            style={styles.closeBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            hitSlop={8}
+          >
             <X size={22} color={colors.textSecondary} />
           </Pressable>
         </View>
-        <View style={[styles.content, style]}>{children}</View>
+        <ScrollView style={[styles.content, style]} contentContainerStyle={{ paddingBottom: spacing.xxl }} keyboardShouldPersistTaps="handled">
+          {children}
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -45,14 +55,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   handle: {
-    width: 40,
+    width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(128,128,128,0.3)',
+    opacity: 0.35,
     marginBottom: spacing.sm,
   },
   title: {
     ...typography.subheading,
+    fontWeight: '700',
   },
   closeBtn: {
     position: 'absolute',

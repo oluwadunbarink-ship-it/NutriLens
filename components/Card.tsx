@@ -13,6 +13,12 @@ interface CardProps {
   padding?: number;
 }
 
+/**
+ * Surface card — respects the current theme and supports three variants:
+ * - default: elevated card
+ * - glass: blur + translucent
+ * - gradient: primary gradient
+ */
 export function Card({ children, style, gradient = false, glass = false, padding = spacing.base }: CardProps) {
   const { colors } = useTheme();
 
@@ -20,7 +26,7 @@ export function Card({ children, style, gradient = false, glass = false, padding
     return (
       <BlurView
         intensity={40}
-        tint="dark"
+        tint={colors.bg === '#0A0B0F' ? 'dark' : 'light'}
         style={[styles.base, { backgroundColor: colors.bgGlass, borderColor: colors.border }, style]}
       >
         <View style={{ padding }}>{children}</View>
@@ -42,13 +48,7 @@ export function Card({ children, style, gradient = false, glass = false, padding
   }
 
   return (
-    <View
-      style={[
-        styles.base,
-        { backgroundColor: colors.bgCard, borderColor: colors.border },
-        style,
-      ]}
-    >
+    <View style={[styles.base, { backgroundColor: colors.bgCard, borderColor: colors.border }, style]}>
       <View style={{ padding }}>{children}</View>
     </View>
   );

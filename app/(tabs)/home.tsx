@@ -46,14 +46,17 @@ export default function HomeScreen() {
     queryFn: () => fetchWaterForDate(today),
   });
 
-  const recentFoods = useMemo(() => getRecentFoods(), []);
+  // Recompute recent foods on focus so newly logged items appear immediately
+  const [recentTick, setRecentTick] = useState(0);
+  const recentFoods = useMemo(() => getRecentFoods(), [recentTick]);
 
   useFocusEffect(
     useCallback(() => {
-      queryClient.invalidateQueries({ queryKey: ['meals', today] });
-      queryClient.invalidateQueries({ queryKey: ['water', today] });
-      queryClient.invalidateQueries({ queryKey: ['demo-stats'] });
-    }, [queryClient, today])
+      // Soft refetch on focus — no aggressive invalidation loop
+      refetchMeals();
+      refetchWater();
+      setRecentTick((t) => t + 1);
+    }, [refetchMeals, refetchWater])
   );
 
   const totals = useMemo(() => {
@@ -72,7 +75,7 @@ export default function HomeScreen() {
   const waterGoal = profile?.water_goal_ml || 2500;
 
   const remaining = Math.max(0, calorieTarget - totals.calories);
-  const progress = calorieTarget > 0 ? totals.calories / calorieTarget : 0;
+  const progress = calorieTarget > 0 ? Math.min(totals.calories / calorieTarget, 1) : 0;
   const overTarget = totals.calories > calorieTarget;
 
   const addWaterMutation = useMutation({
@@ -84,10 +87,10 @@ export default function HomeScreen() {
   });
 
   const removeWaterMutation = useMutation({
-    mutationFn: () => {
-      const last = waterEntries[waterEntries.length - 1];
-      if (last) return removeWater(last.id);
-      return Promise.resolve();
+    mutationFn: async () => {
+      // Remove the most recent entry (last in chronological order)
+      const last = [...waterEntries].sort((a, b) => b.logged_at.localeCompare(a.logged_at))[0];
+      if (last) await removeWater(last.id);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['water', today] });
@@ -123,28 +126,28 @@ export default function HomeScreen() {
       label: 'AI Scan',
       icon: <Sparkles size={20} color="#fff" />,
       gradient: colors.gradientPrimary as [string, string],
-      route: '/(tabs)/camera',
+      route: '/(tabs)/camera' as const,
     },
     {
       key: 'search',
       label: 'Food Search',
       icon: <Search size={20} color="#fff" />,
       gradient: colors.gradientAccent as [string, string],
-      route: '/(tabs)/search',
+      route: '/(tabs)/search' as const,
     },
     {
       key: 'barcode',
       label: 'Barcode',
       icon: <Zap size={20} color="#fff" />,
       gradient: colors.gradientWarning as [string, string],
-      route: '/(tabs)/barcode',
+      route: '/(tabs)/barcode' as const,
     },
     {
       key: 'weight',
       label: 'Log Weight',
       icon: <Scale size={20} color="#fff" />,
       gradient: colors.gradientWater as [string, string],
-      route: '/(tabs)/settings?sheet=weight',
+      route: '/(tabs)/settings?sheet=weight' as const,
     },
   ] as const;
 
@@ -160,12 +163,15 @@ export default function HomeScreen() {
           <Text style={[styles.greeting, { color: colors.textSecondary }]}>
             {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
           </Text>
-          <Text style={[styles.name, { color: colors.text }]}>
-            {profile?.display_name || 'Welcome back'}
-          </Text>
+          <Text style={[styles.name, { color: colors.text }]}>{profile?.display_name || 'Welcome back'}</Text>
         </View>
         {(profile?.streak_count ?? 0) > 0 && (
-          <Pressable onPress={() => router.push('/(tabs)/achievements')} style={[styles.streak, { backgroundColor: colors.primarySoft }]}>
+          <Pressable
+            onPress={() => router.push('/(tabs)/achievements')}
+            style={[styles.streak, { backgroundColor: colors.primarySoft }]}
+            accessibilityRole="button"
+            accessibilityLabel={`Streak ${profile?.streak_count} days`}
+          >
             <Flame size={16} color={colors.primary} />
             <Text style={[styles.streakText, { color: colors.primary }]}>{profile?.streak_count}</Text>
           </Pressable>
@@ -180,7 +186,7 @@ export default function HomeScreen() {
         </View>
         <View style={styles.calorieContent}>
           <ProgressRing
-            progress={overTarget ? 1 : progress}
+            progress={progress}
             size={164}
             label={`${totals.calories}`}
             sublabel={`of ${calorieTarget} kcal`}
@@ -188,12 +194,8 @@ export default function HomeScreen() {
           />
           <View style={styles.calorieStats}>
             <View style={styles.calorieStat}>
-              <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
-                {overTarget ? 'Over by' : 'Consumed'}
-              </Text>
-              <Text style={[styles.statValue, { color: colors.text }]}>
-                {overTarget ? totals.calories - calorieTarget : totals.calories}
-              </Text>
+              <Text style={[styles.statLabel, { color: colors.textSecondary }]}>{overTarget ? 'Over by' : 'Consumed'}</Text>
+              <Text style={[styles.statValue, { color: colors.text }]}>{overTarget ? totals.calories - calorieTarget : totals.calories}</Text>
             </View>
             <View style={[styles.divider, { backgroundColor: colors.border }]} />
             <View style={styles.calorieStat}>
@@ -209,9 +211,9 @@ export default function HomeScreen() {
         </View>
       </Card>
 
-      {/* Quick Add */}
+      {/* Quick Add — empty state */}
       {meals.length === 0 && recentFoods.length === 0 ? (
-        <Pressable onPress={() => router.push('/(tabs)/add')}>
+        <Pressable onPress={() => router.push('/(tabs)/add')} accessibilityRole="button">
           <LinearGradient
             colors={colors.gradientPrimary as [string, string]}
             start={{ x: 0, y: 0 }}
@@ -232,7 +234,13 @@ export default function HomeScreen() {
       {/* Quick Actions */}
       <View style={styles.quickRow}>
         {quickActions.map((a) => (
-          <Pressable key={a.key} style={styles.quickItem} onPress={() => router.push(a.route)}>
+          <Pressable
+            key={a.key}
+            style={styles.quickItem}
+            onPress={() => router.push(a.route as never)}
+            accessibilityRole="button"
+            accessibilityLabel={a.label}
+          >
             <LinearGradient colors={a.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.quickIcon}>
               {a.icon}
             </LinearGradient>
@@ -268,14 +276,9 @@ export default function HomeScreen() {
       </View>
 
       {/* Water */}
-      <WaterTracker
-        current={totals.water}
-        goal={waterGoal}
-        onAdd={(amt) => addWaterMutation.mutate(amt)}
-        onRemove={() => removeWaterMutation.mutate()}
-      />
+      <WaterTracker current={totals.water} goal={waterGoal} onAdd={(amt) => addWaterMutation.mutate(amt)} onRemove={() => removeWaterMutation.mutate()} />
 
-      {/* Recent foods (demo quick log) */}
+      {/* Recent foods */}
       {recentFoods.length > 0 && (
         <View style={styles.recentBlock}>
           <Text style={[styles.sectionTitle, { color: colors.text, marginTop: spacing.xl, marginBottom: spacing.sm }]}>
@@ -283,9 +286,15 @@ export default function HomeScreen() {
           </Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recentScroll}>
             {recentFoods.map((f) => (
-              <Pressable key={f.name} style={[styles.recentChip, { backgroundColor: colors.bgCard, borderColor: colors.border }]}>
+              <Pressable
+                key={`${f.name}-${f.calories}`}
+                onPress={() => router.push('/(tabs)/search')}
+                style={[styles.recentChip, { backgroundColor: colors.bgCard, borderColor: colors.border }]}
+              >
                 <Text style={{ fontSize: 20 }}>{f.emoji || '🍽️'}</Text>
-                <Text style={[styles.recentName, { color: colors.text }]} numberOfLines={1}>{f.name}</Text>
+                <Text style={[styles.recentName, { color: colors.text }]} numberOfLines={1}>
+                  {f.name}
+                </Text>
                 <Text style={[styles.recentCal, { color: colors.textTertiary }]}>{f.calories} kcal</Text>
               </Pressable>
             ))}
@@ -306,44 +315,37 @@ export default function HomeScreen() {
                 <Text style={[styles.mealSectionTitle, { color: colors.text }]}>{section.label}</Text>
               </View>
               <View style={styles.mealSectionRight}>
-                {sectionCalories > 0 && (
-                  <Text style={[styles.mealSectionCalories, { color: colors.textSecondary }]}>
-                    {sectionCalories} kcal
-                  </Text>
-                )}
+                {sectionCalories > 0 && <Text style={[styles.mealSectionCalories, { color: colors.textSecondary }]}>{sectionCalories} kcal</Text>}
                 <Pressable
                   onPress={() => router.push('/(tabs)/search')}
                   hitSlop={8}
                   style={[styles.addMealBtn, { backgroundColor: colors.bgGlassLight }]}
+                  accessibilityLabel={`Add to ${section.label}`}
                 >
                   <Text style={[styles.addMealText, { color: colors.primary }]}>+ Add</Text>
                 </Pressable>
               </View>
             </View>
             {sectionMeals.length > 0 ? (
-              sectionMeals.map((meal) => (
-                <MealCard
-                  key={meal.id}
-                  meal={meal}
-                  onDelete={() => deleteMealMutation.mutate(meal.id)}
-                />
-              ))
+              sectionMeals.map((meal) => <MealCard key={meal.id} meal={meal} onDelete={() => deleteMealMutation.mutate(meal.id)} />)
             ) : (
-              <Pressable onPress={() => router.push('/(tabs)/search')} style={styles.emptyMealRow}>
-                <Text style={[styles.emptyMeal, { color: colors.textTertiary }]}>
-                  No {section.label.toLowerCase()} logged — tap to add
-                </Text>
+              <Pressable
+                onPress={() => router.push('/(tabs)/search')}
+                style={styles.emptyMealRow}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.emptyMeal, { color: colors.textTertiary }]}>No {section.label.toLowerCase()} logged — tap to add</Text>
               </Pressable>
             )}
           </View>
         );
       })}
 
-      {/* Water hint */}
+      {/* Hydration hint */}
       <View style={[styles.waterTip, { backgroundColor: colors.water + '12', borderColor: colors.water + '30' }]}>
         <Droplets size={16} color={colors.water} />
         <Text style={[styles.waterTipText, { color: colors.textSecondary }]}>
-          You're {Math.max(0, Math.round((waterGoal - totals.water) / 250))} glasses away from your hydration goal
+          You're {Math.max(0, Math.round((waterGoal - totals.water) / 250))} glasses away from your daily hydration goal
         </Text>
       </View>
     </ScrollView>

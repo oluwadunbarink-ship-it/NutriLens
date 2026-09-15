@@ -3,20 +3,42 @@
     "name": "NutriLens",
     "slug": "nutrilens",
     "version": "1.0.0",
+    "description": "AI-powered nutrition and calorie tracking",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "nutrilens",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#0A0B0F",
+      "image": "./assets/images/icon.png",
+      "resizeMode": "contain"
+    },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "app.nutrilens.app"
+    },
+    "android": {
+      "package": "app.nutrilens.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#0A0B0F"
+      }
     },
     "web": {
       "bundler": "metro",
       "output": "single",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/favicon.png",
+      "name": "NutriLens",
+      "shortName": "NutriLens",
+      "themeColor": "#0A0B0F",
+      "backgroundColor": "#0A0B0F"
     },
-    "plugins": ["expo-router", "expo-font", "expo-web-browser"],
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-web-browser"
+    ],
     "experiments": {
       "typedRoutes": true
     }

@@ -1,8 +1,9 @@
-import { useState, useRef } from 'react';
-import { StyleSheet, View, Text, Pressable, ScrollView, TextInput, Alert, Platform } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, View, Text, Pressable, ScrollView, TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
+import { Image } from 'expo-image';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTheme } from '@/lib/theme-context';
 import { Card } from '@/components/Card';
@@ -34,7 +35,6 @@ export default function CameraScreen() {
 
   const [phase, setPhase] = useState<Phase>('idle');
   const [imageUri, setImageUri] = useState<string | null>(null);
-  const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<AIAnalysisResult | null>(null);
   const [foods, setFoods] = useState<FoodItem[]>([]);
   const [mealType, setMealType] = useState<MealType>(getMealTypeByTime());
@@ -47,7 +47,7 @@ export default function CameraScreen() {
       if (fromCamera) {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
         if (!perm.granted) {
-          setError('Camera permission required');
+          setError('Camera permission denied. Enable it in Settings or choose from gallery.');
           return;
         }
         result = await ImagePicker.launchCameraAsync({
@@ -63,15 +63,21 @@ export default function CameraScreen() {
         });
       }
 
-      if (result.canceled || !result.assets[0]) return;
+      if (result.canceled || !result.assets?.[0]) return;
 
       const asset = result.assets[0];
       setImageUri(asset.uri);
       setPhase('analyzing');
 
-      let base64 = asset.base64;
+      let base64 = asset.base64 ?? null;
       if (!base64 && asset.uri) {
-        base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: 'base64' });
+        try {
+          base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: 'base64' });
+        } catch {
+          setError('Failed to read image data');
+          setPhase('idle');
+          return;
+        }
       }
 
       if (!base64) {
@@ -80,15 +86,14 @@ export default function CameraScreen() {
         return;
       }
 
-      setImageBase64(base64);
       const dataUri = `data:image/jpeg;base64,${base64}`;
-
-      const result2 = await analyzeFoodImage(dataUri);
-      setAnalysis(result2);
-      setFoods(result2.foods);
+      const aiResult = await analyzeFoodImage(dataUri);
+      setAnalysis(aiResult);
+      setFoods(aiResult.foods);
       setPhase('review');
-    } catch (e: any) {
-      setError(e.message || 'Failed to analyze image');
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Failed to analyze image';
+      setError(msg);
       setPhase('idle');
     }
   };
@@ -99,7 +104,7 @@ export default function CameraScreen() {
       const numFields: (keyof FoodItem)[] = ['portion_size', 'calories', 'protein', 'carbs', 'fat', 'confidence'];
       next[index] = {
         ...next[index],
-        [field]: numFields.includes(field) ? parseFloat(value as string) || 0 : value,
+        [field]: numFields.includes(field) ? parseFloat(String(value)) || 0 : value,
       };
       return next;
     });
@@ -114,16 +119,25 @@ export default function CameraScreen() {
   };
 
   const handleSave = async () => {
+    if (foods.length === 0) {
+      setError('Add at least one food before saving.');
+      return;
+    }
+    if (foods.some((f) => !f.name.trim())) {
+      setError('Please give every food a name.');
+      return;
+    }
     setPhase('saving');
     setError(null);
     try {
       await createMeal(mealType, 'ai', foods, imageUri || '', analysis?.overall_confidence || 0);
       queryClient.invalidateQueries({ queryKey: ['meals', todayISO()] });
-      queryClient.invalidateQueries({ queryKey: ['water', todayISO()] });
+      queryClient.invalidateQueries({ queryKey: ['demo-stats'] });
       reset();
       router.push('/(tabs)/home');
-    } catch (e: any) {
-      setError(e.message || 'Failed to save meal');
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Failed to save meal';
+      setError(msg);
       setPhase('review');
     }
   };
@@ -131,10 +145,10 @@ export default function CameraScreen() {
   const reset = () => {
     setPhase('idle');
     setImageUri(null);
-    setImageBase64(null);
     setAnalysis(null);
     setFoods([]);
     setError(null);
+    setMealType(getMealTypeByTime());
   };
 
   return (
@@ -144,15 +158,13 @@ export default function CameraScreen() {
       keyboardShouldPersistTaps="handled"
     >
       <Text style={[styles.title, { color: colors.text }]}>AI Food Scanner</Text>
-      <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-        Snap a photo and let AI identify your food
-      </Text>
+      <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Snap a photo and let AI estimate calories & macros</Text>
 
-      {error && (
-        <View style={[styles.errorBox, { backgroundColor: colors.error + '15' }]}>
+      {error ? (
+        <View style={[styles.errorBox, { backgroundColor: colors.error + '15', borderColor: colors.error + '30' }]}>
           <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
         </View>
-      )}
+      ) : null}
 
       {phase === 'idle' && (
         <View style={styles.idleContent}>
@@ -161,20 +173,21 @@ export default function CameraScreen() {
               <Sparkles size={32} color={colors.primary} />
             </View>
             <Text style={[styles.scanTitle, { color: colors.text }]}>Ready to scan</Text>
-            <Text style={[styles.scanDesc, { color: colors.textSecondary }]}>
-              Take a photo or upload from gallery
-            </Text>
+            <Text style={[styles.scanDesc, { color: colors.textSecondary }]}>Take a photo or upload from gallery</Text>
           </View>
 
           <Button label="Take Photo" onPress={() => pickImage(true)} size="lg" icon={<Camera size={20} color="#fff" />} />
           <Button label="Upload Image" onPress={() => pickImage(false)} variant="secondary" size="lg" icon={<ImageIcon size={20} color={colors.text} />} />
+          <Text style={[styles.hint, { color: colors.textTertiary }]}>Tip: Include the whole plate for best accuracy. Analysis runs in the cloud — demo mode can log manually from Search.</Text>
         </View>
       )}
 
       {phase === 'analyzing' && (
         <View style={styles.analyzingContent}>
-          <View style={[styles.imagePreview, { borderColor: colors.border }]}>
-            {imageUri && (
+          <View style={[styles.imagePreview, { borderColor: colors.border, backgroundColor: colors.bgCard }]}>
+            {imageUri ? (
+              <Image source={{ uri: imageUri }} style={styles.previewImage} contentFit="cover" transition={200} />
+            ) : (
               <View style={styles.imageWrap}>
                 <ImageIcon size={48} color={colors.textSecondary} />
               </View>
@@ -182,10 +195,8 @@ export default function CameraScreen() {
           </View>
           <View style={styles.analyzingInfo}>
             <Loader size={28} color={colors.primary} />
-            <Text style={[styles.analyzingText, { color: colors.text }]}>Analyzing food...</Text>
-            <Text style={[styles.analyzingSubtext, { color: colors.textSecondary }]}>
-              AI is identifying foods and estimating calories
-            </Text>
+            <Text style={[styles.analyzingText, { color: colors.text }]}>Analyzing…</Text>
+            <Text style={[styles.analyzingSubtext, { color: colors.textSecondary }]}>AI is identifying foods and estimating calories</Text>
           </View>
         </View>
       )}
@@ -197,30 +208,42 @@ export default function CameraScreen() {
               <Text style={[styles.sectionTitle, { color: colors.text }]}>AI Results</Text>
               {analysis && (
                 <View style={styles.confidenceRow}>
-                  <View style={[styles.confidenceBadge, { backgroundColor: (analysis.overall_confidence > 0.7 ? colors.success : analysis.overall_confidence > 0.4 ? colors.warning : colors.error) + '20' }]}>
-                    <Text style={[styles.confidenceText, { color: analysis.overall_confidence > 0.7 ? colors.success : analysis.overall_confidence > 0.4 ? colors.warning : colors.error }]}>
+                  <View
+                    style={[
+                      styles.confidenceBadge,
+                      { backgroundColor: (analysis.overall_confidence > 0.7 ? colors.success : analysis.overall_confidence > 0.4 ? colors.warning : colors.error) + '18' },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.confidenceText,
+                        { color: analysis.overall_confidence > 0.7 ? colors.success : analysis.overall_confidence > 0.4 ? colors.warning : colors.error },
+                      ]}
+                    >
                       {Math.round(analysis.overall_confidence * 100)}% confidence
                     </Text>
                   </View>
                 </View>
               )}
             </View>
-            <Pressable onPress={reset} style={styles.closeBtn}>
+            <Pressable onPress={reset} style={styles.closeBtn} hitSlop={8} accessibilityLabel="Close">
               <X size={20} color={colors.textSecondary} />
             </Pressable>
           </View>
 
-          {analysis?.meal_description && (
-            <Text style={[styles.description, { color: colors.textSecondary }]}>
-              {analysis.meal_description}
-            </Text>
-          )}
+          {imageUri ? (
+            <View style={[styles.thumbPreview, { borderColor: colors.border }]}>
+              <Image source={{ uri: imageUri }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+            </View>
+          ) : null}
+
+          {analysis?.meal_description ? <Text style={[styles.description, { color: colors.textSecondary }]}>{analysis.meal_description}</Text> : null}
 
           <View style={styles.mealTypeRow}>
             <Text style={[styles.label, { color: colors.textSecondary }]}>Meal Type</Text>
             <SegmentedControl
               segments={[
-                { label: 'Bfast', value: 'breakfast' },
+                { label: 'Breakfast', value: 'breakfast' },
                 { label: 'Lunch', value: 'lunch' },
                 { label: 'Dinner', value: 'dinner' },
                 { label: 'Snack', value: 'snacks' },
@@ -230,9 +253,7 @@ export default function CameraScreen() {
             />
           </View>
 
-          <Text style={[styles.label, { color: colors.textSecondary, marginTop: spacing.base }]}>
-            Detected Foods ({foods.length})
-          </Text>
+          <Text style={[styles.label, { color: colors.textSecondary, marginTop: spacing.base }]}>Detected Foods ({foods.length})</Text>
 
           {foods.map((food, i) => (
             <Card key={i} style={styles.foodCard}>
@@ -243,8 +264,9 @@ export default function CameraScreen() {
                   onChangeText={(v) => updateFood(i, 'name', v)}
                   placeholder="Food name"
                   placeholderTextColor={colors.textTertiary}
+                  accessibilityLabel={`Food ${i + 1} name`}
                 />
-                <Pressable onPress={() => removeFood(i)} style={styles.removeBtn}>
+                <Pressable onPress={() => removeFood(i)} style={styles.removeBtn} hitSlop={8} accessibilityLabel="Remove food">
                   <Minus size={16} color={colors.error} />
                 </Pressable>
               </View>
@@ -258,6 +280,7 @@ export default function CameraScreen() {
                       value={String(food.portion_size)}
                       onChangeText={(v) => updateFood(i, 'portion_size', v)}
                       keyboardType="numeric"
+                      accessibilityLabel="Portion size"
                     />
                     <Text style={[styles.fieldUnit, { color: colors.textSecondary }]}>{food.portion_unit}</Text>
                   </View>
@@ -307,6 +330,7 @@ export default function CameraScreen() {
           <Pressable
             onPress={addFood}
             style={[styles.addFoodBtn, { borderColor: colors.border, backgroundColor: colors.bgGlassLight }]}
+            accessibilityRole="button"
           >
             <Plus size={18} color={colors.primary} />
             <Text style={[styles.addFoodText, { color: colors.primary }]}>Add food manually</Text>
@@ -314,19 +338,10 @@ export default function CameraScreen() {
 
           <View style={styles.totalRow}>
             <Text style={[styles.totalLabel, { color: colors.textSecondary }]}>Total</Text>
-            <Text style={[styles.totalValue, { color: colors.text }]}>
-              {foods.reduce((s, f) => s + f.calories, 0)} kcal
-            </Text>
+            <Text style={[styles.totalValue, { color: colors.text }]}>{foods.reduce((s, f) => s + f.calories, 0)} kcal</Text>
           </View>
 
-          <Button
-            label="Log Meal"
-            onPress={handleSave}
-            loading={phase === 'saving'}
-            size="lg"
-            icon={<Check size={20} color="#fff" />}
-            style={styles.saveBtn}
-          />
+          <Button label="Log Meal" onPress={handleSave} loading={phase === 'saving'} size="lg" icon={<Check size={20} color="#fff" />} style={styles.saveBtn} />
         </View>
       )}
     </ScrollView>
@@ -338,8 +353,9 @@ const styles = StyleSheet.create({
   content: { padding: spacing.base, paddingBottom: spacing.xxxl },
   title: { ...typography.heading, fontWeight: '700' },
   subtitle: { ...typography.body, marginTop: spacing.xs, marginBottom: spacing.xl },
-  errorBox: { padding: spacing.md, borderRadius: radius.md, marginBottom: spacing.md },
+  errorBox: { padding: spacing.md, borderRadius: radius.md, marginBottom: spacing.md, borderWidth: 1 },
   errorText: { ...typography.small },
+  hint: { ...typography.small, textAlign: 'center', marginTop: spacing.sm },
   idleContent: { gap: spacing.md },
   scanArea: {
     alignItems: 'center',
@@ -352,9 +368,10 @@ const styles = StyleSheet.create({
   },
   scanIcon: { width: 72, height: 72, borderRadius: radius.xl, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.md },
   scanTitle: { ...typography.subheading, fontWeight: '700' },
-  scanDesc: { ...typography.small, marginTop: spacing.xs },
-  analyzingContent: { alignItems: 'center', paddingVertical: spacing.xxxl },
-  imagePreview: { width: 200, height: 200, borderRadius: radius.xl, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.xl },
+  scanDesc: { ...typography.small, marginTop: spacing.xs, textAlign: 'center' },
+  analyzingContent: { alignItems: 'center', paddingVertical: spacing.xl },
+  imagePreview: { width: 220, height: 220, borderRadius: radius.xl, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', marginBottom: spacing.xl },
+  previewImage: { width: '100%', height: '100%' },
   imageWrap: { alignItems: 'center' },
   analyzingInfo: { alignItems: 'center', gap: spacing.md },
   analyzingText: { ...typography.subheading, fontWeight: '600' },
@@ -366,6 +383,7 @@ const styles = StyleSheet.create({
   confidenceBadge: { paddingHorizontal: spacing.md, paddingVertical: 4, borderRadius: radius.pill },
   confidenceText: { ...typography.micro, fontWeight: '700' },
   closeBtn: { padding: spacing.xs },
+  thumbPreview: { height: 180, borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1 },
   description: { ...typography.body, marginBottom: spacing.md },
   mealTypeRow: { gap: spacing.sm },
   label: { ...typography.small, fontWeight: '600' },

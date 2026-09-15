@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Tabs, useRouter } from 'expo-router';
 import { useTheme } from '@/lib/theme-context';
 import { useAuth } from '@/lib/auth-context';
@@ -9,6 +10,13 @@ export default function TabLayout() {
   const { profile, loading } = useAuth();
   const router = useRouter();
 
+  // Redirect to onboarding only after auth has resolved and via effect (no render-time navigation).
+  useEffect(() => {
+    if (!loading && !profile?.height_cm) {
+      router.replace('/(onboarding)/goal');
+    }
+  }, [loading, profile?.height_cm, router]);
+
   if (loading) {
     return (
       <View style={[styles.loading, { backgroundColor: colors.bg }]}>
@@ -17,9 +25,13 @@ export default function TabLayout() {
     );
   }
 
+  // While redirecting, keep the loading screen to avoid a flash of empty tabs.
   if (!profile?.height_cm) {
-    router.replace('/(onboarding)/goal');
-    return null;
+    return (
+      <View style={[styles.loading, { backgroundColor: colors.bg }]}>
+        <ActivityIndicator size="small" color={colors.primary} />
+      </View>
+    );
   }
 
   return (
@@ -40,6 +52,7 @@ export default function TabLayout() {
           fontSize: 10,
           fontWeight: '600',
         },
+        tabBarHideOnKeyboard: true,
       }}
     >
       <Tabs.Screen
@@ -77,7 +90,7 @@ export default function TabLayout() {
           tabBarIcon: ({ size, color }) => <Settings size={size} color={color} />,
         }}
       />
-      {/* Hidden screens (kept in the tab navigator so the tab bar stays visible) */}
+      {/* Hidden screens — reachable via push but not shown in the tab bar */}
       <Tabs.Screen name="camera" options={{ href: null }} />
       <Tabs.Screen name="search" options={{ href: null }} />
       <Tabs.Screen name="barcode" options={{ href: null }} />

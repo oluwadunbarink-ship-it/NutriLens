@@ -12,6 +12,8 @@ interface InputProps {
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   style?: ViewStyle;
   error?: string;
+  editable?: boolean;
+  accessibilityLabel?: string;
 }
 
 export function Input({
@@ -24,14 +26,14 @@ export function Input({
   autoCapitalize = 'none',
   style,
   error,
+  editable = true,
+  accessibilityLabel,
 }: InputProps) {
   const { colors } = useTheme();
 
   return (
     <View style={[styles.container, style]}>
-      {label && (
-        <Text style={[styles.label, { color: colors.textSecondary }]}>{label}</Text>
-      )}
+      {label ? <Text style={[styles.label, { color: colors.textSecondary }]}>{label}</Text> : null}
       <TextInput
         value={value}
         onChangeText={onChangeText}
@@ -40,18 +42,19 @@ export function Input({
         secureTextEntry={secureTextEntry}
         keyboardType={keyboardType}
         autoCapitalize={autoCapitalize}
+        editable={editable}
+        accessibilityLabel={accessibilityLabel || label}
         style={[
           styles.input,
           {
             color: colors.text,
             backgroundColor: colors.bgGlassLight,
             borderColor: error ? colors.error : colors.border,
+            opacity: editable ? 1 : 0.6,
           },
         ]}
       />
-      {error && (
-        <Text style={[styles.error, { color: colors.error }]}>{error}</Text>
-      )}
+      {error ? <Text style={[styles.error, { color: colors.error }]}>{error}</Text> : null}
     </View>
   );
 }

@@ -19,32 +19,35 @@ export function MealCard({ meal, onDelete, onPress }: MealCardProps) {
     hour12: true,
   });
 
+  const foodNames = meal.foods?.map((f) => f.name).join(', ') || 'Meal';
+
   return (
-    <Pressable onPress={onPress} disabled={!onPress}>
+    <Pressable onPress={onPress} disabled={!onPress} accessibilityLabel={`Meal: ${foodNames}`}>
       <Card style={styles.card}>
         <View style={styles.row}>
-          {meal.image_url ? (
-            <View style={[styles.thumb, { backgroundColor: colors.bgGlassLight }]}>
-              <Text style={{ fontSize: 24 }}>🍽️</Text>
-            </View>
-          ) : (
-            <View style={[styles.thumb, { backgroundColor: colors.bgGlassLight }]}>
-              <Camera size={18} color={colors.textSecondary} />
-            </View>
-          )}
+          <View style={[styles.thumb, { backgroundColor: colors.bgGlassLight }]}>
+            {meal.image_url ? <Text style={{ fontSize: 22 }}>🍽️</Text> : <Camera size={18} color={colors.textSecondary} />}
+          </View>
           <View style={styles.info}>
             <View style={styles.topRow}>
               <Text style={[styles.foodName, { color: colors.text }]} numberOfLines={1}>
-                {meal.foods?.map((f) => f.name).join(', ') || 'Meal'}
+                {foodNames}
               </Text>
-              {onDelete && (
-                <Pressable onPress={onDelete} style={styles.deleteBtn}>
+              {onDelete ? (
+                <Pressable
+                  onPress={onDelete}
+                  style={styles.deleteBtn}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete meal"
+                >
                   <Trash2 size={16} color={colors.error} />
                 </Pressable>
-              )}
+              ) : null}
             </View>
             <Text style={[styles.meta, { color: colors.textTertiary }]}>
               {meal.meal_type.charAt(0).toUpperCase() + meal.meal_type.slice(1)} · {time}
+              {meal.source === 'ai' && meal.ai_confidence ? ` · ${Math.round(meal.ai_confidence * 100)}% AI` : ''}
             </Text>
             <View style={styles.macros}>
               <Text style={[styles.macro, { color: colors.primary }]}>{meal.total_calories} kcal</Text>

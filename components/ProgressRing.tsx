@@ -1,9 +1,10 @@
 import { StyleSheet, View, Text } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 import { useTheme } from '@/lib/theme-context';
-import { radius, spacing, typography } from '@/lib/theme';
+import { spacing, typography } from '@/lib/theme';
 
 interface ProgressRingProps {
-  progress: number;
+  progress: number; // 0–1
   size?: number;
   strokeWidth?: number;
   label?: string;
@@ -22,53 +23,45 @@ export function ProgressRing({
   trackColor,
 }: ProgressRingProps) {
   const { colors } = useTheme();
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const clampedProgress = Math.min(Math.max(progress, 0), 1);
-  const strokeDashoffset = circumference * (1 - clampedProgress);
-
+  const clamped = Math.min(Math.max(progress, 0), 1);
   const stroke = color || colors.primary;
   const track = trackColor || colors.bgGlassLight;
 
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - clamped);
+  const center = size / 2;
+
   return (
-    <View style={[styles.container, { width: size, height: size }]}>
-      <View style={styles.svgWrapper}>
-        <View
-          style={[
-            styles.track,
-            {
-              width: size,
-              height: size,
-              borderRadius: size / 2,
-              borderWidth: strokeWidth,
-              borderColor: track,
-            },
-          ]}
+    <View style={[styles.container, { width: size, height: size }]} accessibilityRole="progressbar" accessibilityValue={{ now: Math.round(clamped * 100), min: 0, max: 100 }}>
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        {/* Track */}
+        <Circle
+          cx={center}
+          cy={center}
+          r={radius}
+          stroke={track}
+          strokeWidth={strokeWidth}
+          fill="transparent"
         />
-        <View
-          style={[
-            styles.progress,
-            {
-              width: size,
-              height: size,
-              borderRadius: size / 2,
-              borderWidth: strokeWidth,
-              borderColor: stroke,
-              borderTopColor: 'transparent',
-              borderRightColor: 'transparent',
-              borderBottomColor: 'transparent',
-              transform: [{ rotate: '-90deg' }],
-            },
-          ]}
+        {/* Progress — rounded caps */}
+        <Circle
+          cx={center}
+          cy={center}
+          r={radius}
+          stroke={stroke}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={`${circumference} ${circumference}`}
+          strokeDashoffset={dashOffset}
+          fill="transparent"
+          rotation="-90"
+          origin={`${center}, ${center}`}
         />
-      </View>
-      <View style={styles.centerContent}>
-        {label && (
-          <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
-        )}
-        {sublabel && (
-          <Text style={[styles.sublabel, { color: colors.textSecondary }]}>{sublabel}</Text>
-        )}
+      </Svg>
+      <View style={styles.centerContent} pointerEvents="none">
+        {label ? <Text style={[styles.label, { color: colors.text }]}>{label}</Text> : null}
+        {sublabel ? <Text style={[styles.sublabel, { color: colors.textSecondary }]}>{sublabel}</Text> : null}
       </View>
     </View>
   );
@@ -79,17 +72,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  svgWrapper: {
-    position: 'absolute',
-    width: '100%',
-    height: '100%',
-  },
-  track: {
-    position: 'absolute',
-  },
-  progress: {
-    position: 'absolute',
-  },
   centerContent: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -97,9 +79,12 @@ const styles = StyleSheet.create({
   label: {
     ...typography.number,
     fontSize: 40,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   sublabel: {
     ...typography.caption,
     marginTop: spacing.xs,
+    textAlign: 'center',
   },
 });

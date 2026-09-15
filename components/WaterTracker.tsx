@@ -16,12 +16,13 @@ export function WaterTracker({ current, goal, onAdd, onRemove }: WaterTrackerPro
   const { colors } = useTheme();
   const progress = goal > 0 ? Math.min(current / goal, 1) : 0;
   const glasses = Math.round(current / 250);
+  const pct = Math.round(progress * 100);
 
   return (
     <Card style={styles.card}>
       <View style={styles.header}>
         <View style={styles.titleRow}>
-          <View style={[styles.iconWrap, { backgroundColor: colors.gradientWater[0] + '20' }]}>
+          <View style={[styles.iconWrap, { backgroundColor: colors.water + '18' }]}>
             <Droplets size={18} color={colors.water} />
           </View>
           <Text style={[styles.title, { color: colors.text }]}>Water</Text>
@@ -31,52 +32,48 @@ export function WaterTracker({ current, goal, onAdd, onRemove }: WaterTrackerPro
         </Text>
       </View>
 
-      <View style={[styles.track, { backgroundColor: colors.bgGlassLight }]}>
+      <View style={[styles.track, { backgroundColor: colors.bgGlassLight }]} accessibilityRole="progressbar" accessibilityValue={{ now: pct, min: 0, max: 100 }}>
         <LinearGradient
           colors={colors.gradientWater as [string, string]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
-          style={[styles.fill, { width: `${progress * 100}%` }]}
+          style={[styles.fill, { width: `${pct}%` }]}
         />
       </View>
+      <Text style={[styles.pct, { color: colors.textTertiary }]}>{pct}% of daily goal</Text>
 
       <View style={styles.actions}>
         <Pressable
           onPress={() => onAdd(250)}
-          style={({ pressed }) => [
-            styles.btn,
-            { backgroundColor: colors.bgGlassLight, opacity: pressed ? 0.7 : 1 },
-          ]}
+          style={({ pressed }) => [styles.btn, { backgroundColor: colors.bgGlassLight, opacity: pressed ? 0.7 : 1 }]}
+          accessibilityLabel="Add 250 milliliters of water"
+          accessibilityRole="button"
         >
           <Plus size={18} color={colors.water} />
-          <Text style={[styles.btnLabel, { color: colors.water }]}>250ml</Text>
+          <Text style={[styles.btnLabel, { color: colors.water }]}>250 ml</Text>
         </Pressable>
         <Pressable
           onPress={() => onAdd(500)}
-          style={({ pressed }) => [
-            styles.btn,
-            { backgroundColor: colors.bgGlassLight, opacity: pressed ? 0.7 : 1 },
-          ]}
+          style={({ pressed }) => [styles.btn, { backgroundColor: colors.bgGlassLight, opacity: pressed ? 0.7 : 1 }]}
+          accessibilityLabel="Add 500 milliliters of water"
+          accessibilityRole="button"
         >
           <Plus size={18} color={colors.water} />
-          <Text style={[styles.btnLabel, { color: colors.water }]}>500ml</Text>
+          <Text style={[styles.btnLabel, { color: colors.water }]}>500 ml</Text>
         </Pressable>
-        {onRemove && (
+        {onRemove ? (
           <Pressable
             onPress={onRemove}
-            style={({ pressed }) => [
-              styles.btn,
-              { backgroundColor: colors.bgGlassLight, opacity: pressed ? 0.7 : 1 },
-            ]}
+            style={({ pressed }) => [styles.btn, { backgroundColor: colors.bgGlassLight, opacity: pressed ? 0.7 : 1 }]}
+            accessibilityLabel="Undo last water entry"
+            accessibilityRole="button"
           >
             <Minus size={18} color={colors.textSecondary} />
             <Text style={[styles.btnLabel, { color: colors.textSecondary }]}>Undo</Text>
           </Pressable>
-        )}
+        ) : null}
       </View>
-      <Text style={[styles.glasses, { color: colors.textTertiary }]}>
-        {glasses} glasses today
-      </Text>
+      <Text style={[styles.glasses, { color: colors.textTertiary }]}>{glasses} glasses today · stay hydrated 💧</Text>
     </Card>
   );
 }
@@ -114,15 +111,20 @@ const styles = StyleSheet.create({
     height: 10,
     borderRadius: radius.pill,
     overflow: 'hidden',
-    marginBottom: spacing.md,
   },
   fill: {
     height: '100%',
     borderRadius: radius.pill,
   },
+  pct: {
+    ...typography.micro,
+    marginTop: 6,
+    textAlign: 'right',
+  },
   actions: {
     flexDirection: 'row',
     gap: spacing.sm,
+    marginTop: spacing.md,
   },
   btn: {
     flex: 1,

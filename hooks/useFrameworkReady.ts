@@ -6,8 +6,14 @@ declare global {
   }
 }
 
+/**
+ * Notifies the native/web shell that React has mounted.
+ * Safe to call on every render — the check is idempotent.
+ */
 export function useFrameworkReady() {
   useEffect(() => {
-    window.frameworkReady?.();
-  });
+    if (typeof window !== 'undefined') {
+      window.frameworkReady?.();
+    }
+  }, []);
 }

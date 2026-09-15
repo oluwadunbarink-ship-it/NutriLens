@@ -13,6 +13,7 @@ interface ButtonProps {
   disabled?: boolean;
   icon?: ReactNode;
   style?: ViewStyle;
+  accessibilityLabel?: string;
 }
 
 export function Button({
@@ -24,44 +25,37 @@ export function Button({
   disabled = false,
   icon,
   style,
+  accessibilityLabel,
 }: ButtonProps) {
   const { colors } = useTheme();
 
   const sizeStyles = {
     sm: { paddingVertical: spacing.sm, paddingHorizontal: spacing.base, fontSize: 14 },
     md: { paddingVertical: spacing.md + 2, paddingHorizontal: spacing.lg, fontSize: 16 },
-    lg: { paddingVertical: spacing.base, paddingHorizontal: spacing.xl, fontSize: 18 },
+    lg: { paddingVertical: spacing.base, paddingHorizontal: spacing.xl, fontSize: 17 },
   }[size];
 
   const isPrimary = variant === 'primary';
   const isDanger = variant === 'danger';
 
   const bgColors: [string, string] =
-    isPrimary ? colors.gradientPrimary as [string, string]
-    : isDanger ? colors.gradientError as [string, string]
+    isPrimary ? (colors.gradientPrimary as [string, string])
+    : isDanger ? (colors.gradientError as [string, string])
     : ['transparent', 'transparent'];
 
-  const textColor =
-    isPrimary || isDanger ? '#FFFFFF'
-    : variant === 'secondary' ? colors.text
-    : colors.primary;
+  const textColor = isPrimary || isDanger ? '#FFFFFF' : variant === 'secondary' ? colors.text : colors.primary;
 
-  const borderColor =
-    variant === 'secondary' ? colors.borderStrong
-    : variant === 'ghost' ? 'transparent'
-    : 'transparent';
-
+  const borderColor = variant === 'secondary' ? colors.borderStrong : 'transparent';
   const borderWidth = variant === 'secondary' ? 1 : 0;
 
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
-      style={({ pressed }) => [
-        styles.pressable,
-        { opacity: pressed ? 0.85 : disabled ? 0.5 : 1 },
-        style,
-      ]}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || label}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
+      style={({ pressed }) => [styles.pressable, { opacity: pressed ? 0.88 : disabled ? 0.5 : 1 }, style]}
     >
       <LinearGradient
         colors={bgColors}
@@ -83,9 +77,7 @@ export function Button({
         ) : (
           <View style={styles.content}>
             {icon}
-            <Text style={[styles.label, { color: textColor, fontSize: sizeStyles.fontSize }]}>
-              {label}
-            </Text>
+            <Text style={[styles.label, { color: textColor, fontSize: sizeStyles.fontSize }]}>{label}</Text>
           </View>
         )}
       </LinearGradient>
@@ -108,6 +100,6 @@ const styles = StyleSheet.create({
   },
   label: {
     ...typography.bodyMedium,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });

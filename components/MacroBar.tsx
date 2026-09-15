@@ -12,31 +12,27 @@ interface MacroBarProps {
   color?: string;
 }
 
-export function MacroBar({
-  label,
-  current,
-  target,
-  unit = 'g',
-  gradientColors,
-  color,
-}: MacroBarProps) {
+export function MacroBar({ label, current, target, unit = 'g', gradientColors, color }: MacroBarProps) {
   const { colors } = useTheme();
   const progress = target > 0 ? Math.min(current / target, 1) : 0;
   const pct = Math.round(progress * 100);
+  const over = current > target;
 
-  const grad: [string, string] = gradientColors || (color ? [color, color] : colors.gradientPrimary as [string, string]);
+  const grad: [string, string] = gradientColors || (color ? [color, color] : (colors.gradientPrimary as [string, string]));
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} accessibilityLabel={`${label}: ${Math.round(current)} of ${Math.round(target)} ${unit}`}>
       <View style={styles.header}>
         <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
-        <Text style={[styles.value, { color: colors.textSecondary }]}>
-          {Math.round(current)}{unit} / {Math.round(target)}{unit}
+        <Text style={[styles.value, { color: over ? colors.warning : colors.textSecondary }]}>
+          {Math.round(current)}
+          {unit} / {Math.round(target)}
+          {unit}
         </Text>
       </View>
       <View style={[styles.track, { backgroundColor: colors.bgGlassLight }]}>
         <LinearGradient
-          colors={grad}
+          colors={over ? (colors.gradientWarning as [string, string]) : grad}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={[styles.fill, { width: `${pct}%` }]}
